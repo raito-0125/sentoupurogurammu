@@ -1,0 +1,158 @@
+extends Node
+
+# キャラクターと敵のシーンを事前にロード
+# 実際のシーンファイル名に合わせてパスを修正してください
+const CharacterScene = preload("res://Character.tscn")
+const EnemyScene = preload("res://Enemy.tscn")
+
+# バトルに参加するキャラクターと敵の配列
+var player_characters = []
+var enemy_characters = []
+var all_combatants = []
+
+# 敵のデータ
+var enemy_data = {
+	"Slime": { "hp": 20, "mp": 5, "strength": 8, "defense": 5, "speed": 10, "luck": 5 },
+	"Goblin": { "hp": 30, "mp": 10, "strength": 12, "defense": 8, "speed": 15, "luck": 8 },
+	"Ogre": { "hp": 50, "mp": 0, "strength": 20, "defense": 15, "speed": 5, "luck": 2 }
+}
+
+# 戦闘状態
+enum BattleState {
+	PLAYER_TURN,
+	ENEMY_TURN,
+	TURN_END,
+	BATTLE_END
+}
+
+var current_state = BattleState.PLAYER_TURN
+var turn_order = []
+var current_turn_index = 0
+var rng = RandomNumberGenerator.new()
+
+func _ready():
+	rng.randomize()
+	setup_battle()
+	start_battle()
+
+func setup_battle():
+	# プレイヤーキャラクターを生成
+	# この例では4人固定
+	for i in range(4):
+		var new_char = CharacterScene.instantiate()
+		$PlayerCharacters.add_child(new_char)
+		# 位置調整はノードツリーの構成に合わせて変更してください
+		new_char.position = Vector2(100, 100 + i * 50)
+		new_char.setup("Player" + str(i+1), 1, 100, 20, 15, 10, 20, 10) # 名前、レベル、初期ステータス
+		player_characters.append(new_char)
+
+	# 敵をランダムに生成（最大4体）
+	var enemy_names = ["Slime", "Goblin", "Ogre"]
+	var enemy_count = rng.randi_range(1, 4)
+	for i in range(enemy_count):
+		var random_enemy_name = enemy_names[rng.randi_range(0, enemy_names.size() - 1)]
+		var new_enemy = EnemyScene.instantiate()
+		$EnemyCharacters.add_child(new_enemy)
+		# 位置調整はノードツリーの構成に合わせて変更してください
+		new_enemy.position = Vector2(600, 100 + i * 50)
+		var stats = enemy_data[random_enemy_name]
+		new_enemy.setup(random_enemy_name, stats.hp, stats.mp, stats.strength, stats.defense, stats.speed, stats.luck)
+		enemy_characters.append(new_enemy)
+
+	all_combatants.append_array(player_characters)
+	all_combatants.append_array(enemy_characters)
+
+func start_battle():
+	# 行動順を決定
+	turn_order = all_combatants.duplicate()
+	turn_order.sort_custom(sort_by_speed)
+	
+	print("戦闘開始！")
+	log_message("戦闘開始！")
+	
+	start_turn()
+
+func start_turn():
+	# 全員の行動が終了したら次のターンへ
+	if current_turn_index >= turn_order.size():
+		current_turn_index = 0
+		start_battle() # 行動順を再計算して次のターンへ
+		return
+
+	var current_actor = turn_order[current_turn_index]
+	
+	# 戦闘終了判定
+	if player_characters.is_empty():
+		current_state = BattleState.BATTLE_END
+		log_message("プレイヤーは全滅した...")
+		return
+	if enemy_characters.is_empty():
+		current_state = BattleState.BATTLE_END
+		log_message("敵を全滅させた！")
+		return
+
+	if current_actor.hp <= 0:
+		end_turn()
+		return
+
+	if current_actor.is_player:
+		current_state = BattleState.PLAYER_TURN
+		log_message(current_actor.name + "のターン！")
+		# UIでコマンド選択を促す
+	else:
+		current_state = BattleState.ENEMY_TURN
+		log_message(current_actor.name + "のターン！")
+		enemy_action(current_actor)
+
+func end_turn():
+	current_turn_index += 1
+	start_turn()
+
+# 敵の行動ロジック
+func enemy_action(enemy):
+	# 簡易的な攻撃ロジック
+	var target = player_characters[rng.randi_range(0, player_characters.size() - 1)]
+	perform_attack(enemy, target)
+	end_turn()
+
+# 攻撃コマンドの処理
+func perform_attack(attacker, target):
+	var damage = calculate_damage(attacker, target)
+	var is_critical = check_critical_hit(attacker)
+	if is_critical:
+		damage = int(damage * 1.5) # クリティカルダメージ
+		log_message("クリティカルヒット！")
+	
+	target.take_damage(damage)
+	
+	log_message("%sの攻撃！ %sに%dのダメージ！" % [attacker.name, target.name, damage])
+
+# ダメージ計算（例）
+func calculate_damage(attacker, target):
+	var damage = attacker.strength - target.defense
+	return max(1, damage) # 最低1ダメージ
+
+# クリティカル判定
+func check_critical_hit(attacker):
+	var crit_chance = attacker.luck * 0.01 # 運10でクリティカル率10%
+	return rng.randf() < crit_chance
+
+# スピードでソートするためのカスタム関数
+func sort_by_speed(a, b):
+	return a.speed > b.speed
+
+# ログ表示
+func log_message(message):
+	# UIのRichTextLabelノード名に合わせてパスを修正してください
+	$UI/LogPanel/RichTextLabel.append_text(message + "\n")
+
+# ----- 今後追加するコマンド -----
+func use_skill(user, target, skill):
+	# スキル実行ロジック
+	log_message("%sは%sを使った！" % [user.name, skill])
+	end_turn()
+
+func use_item(user, target, item):
+	# アイテム使用ロジック
+	log_message("%sは%sを使った！" % [user.name, item])
+	end_turn()
